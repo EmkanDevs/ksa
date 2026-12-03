@@ -7,6 +7,8 @@ app_description = "Regional Compliance app for Saudi Arabia"
 app_email = "contact@8848digital.com"
 app_license = "MIT"
 
+required_apps = ["erpnext"]
+
 # Includes in <head>
 # ------------------
 

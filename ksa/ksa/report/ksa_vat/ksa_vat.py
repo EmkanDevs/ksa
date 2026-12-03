@@ -2,8 +2,6 @@
 # For license information, please see license.txt
 
 
-import json
-
 import frappe
 from frappe import _
 from frappe.utils import get_url_to_list
@@ -177,7 +175,7 @@ def get_tax_data_for_each_vat_setting(vat_setting, filters, doctype):
 				"parent": invoice.name,
 				"item_tax_template": vat_setting.item_tax_template,
 			},
-			fields=["item_code", "net_amount"],
+			fields=["name", "net_amount"],
 		)
 
 		for item in invoice_items:
@@ -189,7 +187,7 @@ def get_tax_data_for_each_vat_setting(vat_setting, filters, doctype):
 				total_taxable_adjustment_amount += item.net_amount
 
 			# Summing up total tax
-			total_tax += get_tax_amount(item.item_code, vat_setting.account, doctype, invoice.name)
+			total_tax += get_tax_amount(item.name, vat_setting.account, doctype, invoice.name)
 
 	return total_taxable_amount, total_taxable_adjustment_amount, total_tax
 
@@ -207,25 +205,30 @@ def append_data(data, title, amount, adjustment_amount, vat_amount, company_curr
 	)
 
 
-def get_tax_amount(item_code, account_head, doctype, parent):
-	if doctype == "Sales Invoice":
-		tax_doctype = "Sales Taxes and Charges"
+def get_tax_amount(item_row, account_head, doctype, parent):
+	"""Tax charged on one invoice item row for the given VAT account, in company currency.
 
-	elif doctype == "Purchase Invoice":
-		tax_doctype = "Purchase Taxes and Charges"
+	ERPNext v16 stores item wise tax in the Item Wise Tax Detail child table
+	(the old item_wise_tax_detail JSON field on tax rows was removed).
+	"""
+	tax_doctype = "Sales Taxes and Charges" if doctype == "Sales Invoice" else "Purchase Taxes and Charges"
 
-	item_wise_tax_detail = frappe.get_value(
+	tax_rows = frappe.get_all(
 		tax_doctype,
-		{"docstatus": 1, "parent": parent, "account_head": account_head},
-		"item_wise_tax_detail",
+		filters={"parenttype": doctype, "parent": parent, "account_head": account_head},
+		pluck="name",
 	)
+	if not tax_rows:
+		return 0
 
-	tax_amount = 0
-	if item_wise_tax_detail and len(item_wise_tax_detail) > 0:
-		item_wise_tax_detail = json.loads(item_wise_tax_detail)
-		for key, value in item_wise_tax_detail.items():
-			if key == item_code:
-				tax_amount = value[1]
-				break
-
-	return tax_amount
+	amounts = frappe.get_all(
+		"Item Wise Tax Detail",
+		filters={
+			"parenttype": doctype,
+			"parent": parent,
+			"item_row": item_row,
+			"tax_row": ["in", tax_rows],
+		},
+		pluck="amount",
+	)
+	return sum(amounts)
